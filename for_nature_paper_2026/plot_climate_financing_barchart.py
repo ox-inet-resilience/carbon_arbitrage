@@ -361,6 +361,36 @@ SCATTER_ANNOTATE_MAX_Y = 5
 TEXT = "#1a1a1a"
 MUTED = "#6b6b6b"
 
+# No bundled stylesheet despines the axes, but seaborn-v0_8-ticks is the closest
+# ancestor of the reference figure's look: white surface, outward ticks, no grid.
+# Take it as the base and override only what is left over -- despined axes, dark
+# grey ink throughout, 9pt text -- so the draw_* functions below can inherit all
+# of it instead of repeating it per axes.
+plt.style.use("seaborn-v0_8-ticks")
+plt.rcParams.update(
+    {
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.edgecolor": TEXT,
+        "axes.labelcolor": TEXT,
+        # seaborn-v0_8-ticks would otherwise thicken the spines to 1.25.
+        "axes.linewidth": 0.8,
+        "axes.titlesize": 10,
+        "axes.axisbelow": True,
+        "text.color": TEXT,
+        "xtick.color": TEXT,
+        "ytick.color": TEXT,
+        "xtick.major.size": 3,
+        "ytick.major.size": 3,
+        "font.size": 9,  # every "medium" size below resolves to this
+        "legend.fontsize": 8,
+        "legend.frameon": False,
+        "legend.labelspacing": 0.35,
+        "legend.borderaxespad": 0.8,
+        "savefig.facecolor": "white",
+    }
+)
+
 
 def draw_panel(ax, plot_data, groups, colors, title, panel_letter, xmax):
     ys = list(range(len(groups)))[::-1]  # first group at the top
@@ -381,41 +411,22 @@ def draw_panel(ax, plot_data, groups, colors, title, panel_letter, xmax):
             )
             left += value
         # Direct-label the total at the end of the bar.
-        ax.text(
-            left + xmax * 0.015,
-            y,
-            f"{left:.1f}",
-            va="center",
-            ha="left",
-            fontsize=9,
-            color=TEXT,
-        )
+        ax.text(left + xmax * 0.015, y, f"{left:.1f}", va="center", ha="left")
 
     ax.set_yticks(ys)
-    ax.set_yticklabels(
-        [TICK_LABELS.get(g, g) for g in groups], fontsize=9, color=TEXT
-    )
+    ax.set_yticklabels([TICK_LABELS.get(g, g) for g in groups])
     ax.set_xlim(0, xmax)
     ax.set_ylim(-0.7, len(groups) - 0.3)
-    ax.set_xlabel(
-        "Present value of climate financing (trillion dollars)",
-        fontsize=9,
-        color=TEXT,
-    )
-    ax.set_title(title, fontsize=10, color=TEXT, pad=10)
-    ax.tick_params(axis="x", labelsize=9, colors=TEXT, length=3)
-    ax.tick_params(axis="y", length=0, colors=TEXT)
-    for side in ("top", "right"):
-        ax.spines[side].set_visible(False)
-    for side in ("bottom", "left"):
-        ax.spines[side].set_color(TEXT)
+    ax.set_xlabel("Present value of climate financing (trillion dollars)")
+    ax.set_title(title, pad=10)
+    # The group names are their own labels, so the y ticks themselves are noise.
+    ax.tick_params(axis="y", length=0)
     # ax.xaxis.grid(True, color="#e8e8e8", linewidth=0.8, zorder=0)
-    ax.set_axisbelow(True)
 
     # Panel letter, in the reference's upper-left position.
     ax.text(
         -0.01, 1.10, panel_letter, transform=ax.transAxes,
-        fontsize=13, fontweight="bold", va="top", ha="right", color=TEXT,
+        fontsize=13, fontweight="bold", va="top", ha="right",
     )
 
     # Inline swatch legend, as in the reference figure.
@@ -424,15 +435,7 @@ def draw_panel(ax, plot_data, groups, colors, title, panel_letter, xmax):
         for c in colors
     ]
     ax.legend(
-        handles,
-        PERIODS,
-        loc="lower right",
-        frameon=False,
-        fontsize=8,
-        handlelength=1.1,
-        handleheight=1.1,
-        labelspacing=0.35,
-        borderaxespad=0.8,
+        handles, PERIODS, loc="lower right", handlelength=1.1, handleheight=1.1
     )
 
 
@@ -459,29 +462,16 @@ def draw_timeseries_panel(
 
     ax.set_xlim(WHOLE_YEARS[0], WHOLE_YEARS[-1])
     ax.set_ylim(0, ymax)
-    ax.set_xlabel("Time", fontsize=9, color=TEXT)
-    ax.set_ylabel(ylabel, fontsize=9, color=TEXT)
-    ax.tick_params(axis="both", labelsize=9, colors=TEXT, length=3)
-    for side in ("top", "right"):
-        ax.spines[side].set_visible(False)
-    for side in ("bottom", "left"):
-        ax.spines[side].set_color(TEXT)
+    ax.set_xlabel("Time")
+    ax.set_ylabel(ylabel)
     # ax.yaxis.grid(True, color="#e8e8e8", linewidth=0.8, zorder=0)
-    ax.set_axisbelow(True)
 
     ax.text(
         -0.01, 1.10, panel_letter, transform=ax.transAxes,
-        fontsize=13, fontweight="bold", va="top", ha="right", color=TEXT,
+        fontsize=13, fontweight="bold", va="top", ha="right",
     )
 
-    ax.legend(
-        loc="upper right",
-        frameon=False,
-        fontsize=8,
-        handlelength=1.6,
-        labelspacing=0.35,
-        borderaxespad=0.8,
-    )
+    ax.legend(loc="upper right", handlelength=1.6)
 
 
 def report_scatter_coverage(yearly_costs_dict, scatter_data):
@@ -539,32 +529,15 @@ def draw_scatter_panel(ax, scatter_data, group_map, groups, colors, panel_letter
                 color=MUTED,
             )
 
-    ax.set_xlabel("GDP per capita (dollars)", fontsize=9, color=TEXT)
-    ax.set_ylabel(
-        "Present value of climate financing\n(% of country GDP)",
-        fontsize=9,
-        color=TEXT,
-    )
-    ax.tick_params(axis="both", labelsize=9, colors=TEXT, length=3)
-    for side in ("top", "right"):
-        ax.spines[side].set_visible(False)
-    for side in ("bottom", "left"):
-        ax.spines[side].set_color(TEXT)
-    ax.set_axisbelow(True)
+    ax.set_xlabel("GDP per capita (dollars)")
+    ax.set_ylabel("Present value of climate financing\n(% of country GDP)")
 
     ax.text(
         -0.01, 1.10, panel_letter, transform=ax.transAxes,
-        fontsize=13, fontweight="bold", va="top", ha="right", color=TEXT,
+        fontsize=13, fontweight="bold", va="top", ha="right",
     )
 
-    ax.legend(
-        loc="upper right",
-        frameon=False,
-        fontsize=8,
-        handlelength=1.0,
-        labelspacing=0.35,
-        borderaxespad=0.8,
-    )
+    ax.legend(loc="upper right", handlelength=1.0)
 
 
 def main():
@@ -623,8 +596,7 @@ def main():
         ax.set_xlim(ax_e.get_xlim())
         ax.set_ylim(ax_e.get_ylim())
 
-    fig.savefig(REPO / "barchart_split.png", dpi=200, bbox_inches="tight",
-                facecolor="white")
+    fig.savefig(REPO / "barchart_split.png", dpi=200, bbox_inches="tight")
     print(f"Wrote {REPO / 'barchart_split.png'}")
 
 
