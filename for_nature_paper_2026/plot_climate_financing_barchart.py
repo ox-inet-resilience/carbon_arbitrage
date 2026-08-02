@@ -364,7 +364,7 @@ MUTED = "#6b6b6b"
 # No bundled stylesheet despines the axes, but seaborn-v0_8-ticks is the closest
 # ancestor of the reference figure's look: white surface, outward ticks, no grid.
 # Take it as the base and override only what is left over -- despined axes, dark
-# grey ink throughout, 9pt text -- so the draw_* functions below can inherit all
+# grey ink throughout, 11pt text -- so the draw_* functions below can inherit all
 # of it instead of repeating it per axes.
 plt.style.use("seaborn-v0_8-ticks")
 plt.rcParams.update(
@@ -375,15 +375,15 @@ plt.rcParams.update(
         "axes.labelcolor": TEXT,
         # seaborn-v0_8-ticks would otherwise thicken the spines to 1.25.
         "axes.linewidth": 0.8,
-        "axes.titlesize": 10,
+        "axes.titlesize": 12,
         "axes.axisbelow": True,
         "text.color": TEXT,
         "xtick.color": TEXT,
         "ytick.color": TEXT,
         "xtick.major.size": 3,
         "ytick.major.size": 3,
-        "font.size": 9,  # every "medium" size below resolves to this
-        "legend.fontsize": 8,
+        "font.size": 11,  # every "medium" size below resolves to this
+        "legend.fontsize": 12,
         "legend.frameon": False,
         "legend.labelspacing": 0.35,
         "legend.borderaxespad": 0.8,
@@ -426,7 +426,7 @@ def draw_panel(ax, plot_data, groups, colors, title, panel_letter, xmax):
     # Panel letter, in the reference's upper-left position.
     ax.text(
         -0.01, 1.10, panel_letter, transform=ax.transAxes,
-        fontsize=13, fontweight="bold", va="top", ha="right",
+        fontsize=15, fontweight="bold", va="top", ha="right",
     )
 
     # Inline swatch legend, as in the reference figure.
@@ -468,7 +468,7 @@ def draw_timeseries_panel(
 
     ax.text(
         -0.01, 1.10, panel_letter, transform=ax.transAxes,
-        fontsize=13, fontweight="bold", va="top", ha="right",
+        fontsize=15, fontweight="bold", va="top", ha="right",
     )
 
     ax.legend(loc="upper right", handlelength=1.6)
@@ -525,7 +525,7 @@ def draw_scatter_panel(ax, scatter_data, group_map, groups, colors, panel_letter
                 textcoords="offset points",
                 xytext=(0, 5),
                 ha="center",
-                fontsize=7,
+                fontsize=9,
                 color=MUTED,
             )
 
@@ -534,7 +534,7 @@ def draw_scatter_panel(ax, scatter_data, group_map, groups, colors, panel_letter
 
     ax.text(
         -0.01, 1.10, panel_letter, transform=ax.transAxes,
-        fontsize=13, fontweight="bold", va="top", ha="right",
+        fontsize=15, fontweight="bold", va="top", ha="right",
     )
 
     ax.legend(loc="upper right", handlelength=1.0)
