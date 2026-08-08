@@ -26,6 +26,14 @@ such variant, so it is read from a JSON that
 dump_lcoe_proxy_climate_financing.py dumps out of analysis_main. Only the
 "lifetime by level of development" line of the original is left out.
 
+Beside it, in the right column, is the right subplot of do_cf_battery_yearly()
+of ../carbon_arbitrage_code/analysis_main.py: the same world annual series,
+redrawn once per energy-storage assumption. The original sweeps every
+short/long/opportunity-cost combination; the website's sensitivity JSON only
+carries the three storage settings its dropdown offers, so the panel is
+restricted to those, and the opportunity-cost variants of the original have no
+counterpart here.
+
 The country groupings and the GDP series are read by evaluating the js/
 modules with node, so they cannot drift from the website.
 
@@ -117,6 +125,25 @@ SENSITIVITY_VARIANTS = [
         "dotted",
     ),
     ("LCOE proxy", LCOE_PROXY_KEY, "dotted"),
+]
+
+# Row four, right column: the same shape, but sweeping the one dimension the
+# rows above hold fixed at DEFAULT_ENERGY_STORAGE. These are every value the
+# sensitivity JSON carries for it, so the panel is complete with respect to the
+# website's data. The default is drawn solid, which makes it the same line as
+# the solid one of the panel beside it.
+STORAGE_VARIANTS = [
+    ("No storage", sensitivity_key(energy_storage="Not included"), "dotted"),
+    (
+        "Short-term storage",
+        sensitivity_key(energy_storage="Short-term storage"),
+        "dotted",
+    ),
+    (
+        "Short-term + long-term storage",
+        sensitivity_key(energy_storage="Short-term + long-term storage"),
+        "-",
+    ),
 ]
 
 
@@ -273,19 +300,20 @@ def calculate_yearly_plot_data(yearly_costs_dict):
     }
 
 
-def calculate_sensitivity_yearly_plot_data(data):
+def calculate_sensitivity_yearly_plot_data(data, variants=SENSITIVITY_VARIANTS):
     """World annual climate financing (billion dollars) per sensitivity variant.
 
     Mirrors calculate_yearly_world_cost() in the left subplot of
-    make_yearly_climate_financing_plot_SENSITIVITY_ANALYSIS(). Takes the whole
-    sensitivity JSON rather than one scenario out of it, since the point of the
-    panel is to compare scenarios; the one variant that JSON does not hold, the
-    LCOE proxy, is read from its own file.
+    make_yearly_climate_financing_plot_SENSITIVITY_ANALYSIS(), and, for
+    STORAGE_VARIANTS, in the right subplot of do_cf_battery_yearly(). Takes the
+    whole sensitivity JSON rather than one scenario out of it, since the point
+    of the panel is to compare scenarios; the one variant that JSON does not
+    hold, the LCOE proxy, is read from its own file.
 
     Returns {variant_label: [value_per_year]}.
     """
     out = {}
-    for label, key, _ in SENSITIVITY_VARIANTS:
+    for label, key, _ in variants:
         if key == LCOE_PROXY_KEY:
             variant = load_lcoe_proxy()
         elif key in data:
@@ -350,6 +378,11 @@ WARM_LINES = ["#D6331F", "#EF7C2B", "#F0B429", "#9C6B1E", "#B5495B", "#7A4B8C"]
 # deviations in one colour each, and told apart from the rows above by the
 # dotted linestyle rather than by hue.
 SENSITIVITY_LINES = ["#1a1a1a", "#1F5F96", "#D6331F", "#EF7C2B", "#7A4B8C"]
+
+# Storage row: the two deviations in the same two colours the panel beside it
+# gives its first two deviations, and the default in the same black, so the
+# solid line reads as the same scenario across both panels.
+STORAGE_LINES = ["#1F5F96", "#D6331F", "#1a1a1a"]
 
 BY_DEVELOPMENT = [
     "World",
@@ -580,20 +613,19 @@ def main():
     scatter_data = calculate_scatter_data(yearly_costs_dict, DEFAULT_DISCOUNT_RATE)
     report_scatter_coverage(yearly_costs_dict, scatter_data)
     sensitivity_plot_data = calculate_sensitivity_yearly_plot_data(data)
+    storage_plot_data = calculate_sensitivity_yearly_plot_data(data, STORAGE_VARIANTS)
 
     totals = [sum(plot_data[g].values()) for g in BY_DEVELOPMENT + BY_REGION]
     xmax = max(totals) * 1.15  # shared scale, so the two panels stay comparable
     peaks = [max(yearly_plot_data[g]) for g in BY_DEVELOPMENT + BY_REGION]
     ymax = max(peaks) * 1.15
 
-    # The last row holds a single panel in the left column only, so it needs a
-    # gridspec rather than a plain subplots() grid.
     fig = plt.figure(figsize=(12, 16.8), constrained_layout=True)
     gs = fig.add_gridspec(4, 2)
     ax_a, ax_b = fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[0, 1])
     ax_c, ax_d = fig.add_subplot(gs[1, 0]), fig.add_subplot(gs[1, 1])
     ax_e, ax_f = fig.add_subplot(gs[2, 0]), fig.add_subplot(gs[2, 1])
-    ax_g = fig.add_subplot(gs[3, 0])
+    ax_g, ax_h = fig.add_subplot(gs[3, 0]), fig.add_subplot(gs[3, 1])
     draw_panel(ax_a, plot_data, BY_DEVELOPMENT, BLUES,
                "By level of development", "a", xmax)
     draw_panel(ax_b, plot_data, BY_REGION, WARMS, "By region", "b", xmax)
@@ -615,6 +647,18 @@ def main():
         # directly against panels c and d.
         ymax,
         linestyles=[linestyle for _, _, linestyle in SENSITIVITY_VARIANTS],
+        ylabel="Global annual climate financing\n(billion dollars)",
+    )
+    draw_timeseries_panel(
+        ax_h,
+        storage_plot_data,
+        [label for label, _, _ in STORAGE_VARIANTS],
+        STORAGE_LINES,
+        "h",
+        # Same scale as every other time series, which costs nothing here: the
+        # tallest of these three lines is the world series that sets it.
+        ymax,
+        linestyles=[linestyle for _, _, linestyle in STORAGE_VARIANTS],
         ylabel="Global annual climate financing\n(billion dollars)",
     )
     # The two scatters show the same points, so keep them on one scale.
