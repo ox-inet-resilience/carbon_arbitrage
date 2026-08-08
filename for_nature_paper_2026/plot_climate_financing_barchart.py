@@ -37,7 +37,8 @@ counterpart here.
 The country groupings and the GDP series are read by evaluating the js/
 modules with node, so they cannot drift from the website.
 
-Requires node on PATH.
+Requires node on PATH, and adjustText, which lays out the country labels of the
+scatter row.
 
 Usage:
     python for_nature_paper_2026/plot_climate_financing_barchart.py
@@ -59,6 +60,10 @@ COAL_EXPORT_DATA_PATH = (
 )
 GROUPING_PATH = REPO / "js" / "countries_grouping.js"
 GDP_MARKETCAP_PATH = REPO / "js" / "all_countries_gdp_marketcap_2020_data.js"
+# The same ISO 3166 table that alpha2_to_full_name is built from in
+# ../great_carbon_arbitrage/analysis_country_specific.py, which is what names
+# the annotated countries of the scatter row.
+ISO_3166_PATH = REPO / "js" / "iso-3166-data.js"
 # The two inputs the website does not carry. The first is copied from
 # ../great_carbon_arbitrage/data/ (the x axis of the scatter row), the second is
 # written by dump_lcoe_proxy_climate_financing.py (one line of the last row).
@@ -170,6 +175,15 @@ console.log(JSON.stringify(m.gdpMarketcap2020));
 """
 
 
+# The ISO table is a list of records, keyed into {alpha-2: name} here.
+ISO_3166_EXPORT_SCRIPT = """
+const m = await import(%s);
+console.log(JSON.stringify(
+  Object.fromEntries(m.iso3166.map((d) => [d["alpha-2"], d.name]))
+));
+"""
+
+
 def run_node(script, path):
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", script],
@@ -198,6 +212,12 @@ def load_gdp_marketcap(path=GDP_MARKETCAP_PATH):
     return {k: v for k, v in run_node(script, path).items() if v is not None}
 
 
+def load_country_names(path=ISO_3166_PATH):
+    """{iso2: ISO 3166 country name}."""
+    script = ISO_3166_EXPORT_SCRIPT % json.dumps(path.resolve().as_uri())
+    return run_node(script, path)
+
+
 def load_gdp_per_capita(path=GDP_PER_CAPITA_PATH):
     with open(path) as f:
         # json.loads accepts the bare NaN token that the World Bank export uses.
@@ -216,6 +236,36 @@ def load_lcoe_proxy(path=LCOE_PROXY_PATH):
 
 
 LEVEL_DEVELOPMENT_MAP, BY_REGION_MAP = load_groupings()
+COUNTRY_NAMES = load_country_names()
+
+# Where the ISO 3166 name is too long, or too formal, to sit next to a marker.
+# Every country of the dataset whose name runs past about a dozen characters is
+# here, plus the ones the dataset does not currently hold but a rerun could
+# (Korea above all), so the labels do not depend on which countries come out on
+# top. Anything not listed keeps its ISO name.
+SHORT_COUNTRY_NAMES = {
+    "BA": "Bosnia",
+    "CD": "DR Congo",
+    "GB": "UK",
+    "IR": "Iran",
+    "KP": "North Korea",
+    "KR": "South Korea",
+    "LA": "Laos",
+    "MD": "Moldova",
+    "RU": "Russia",
+    "SY": "Syria",
+    "TW": "Taiwan",
+    "TZ": "Tanzania",
+    "US": "USA",
+    "VE": "Venezuela",
+    "VN": "Vietnam",
+    "XK": "Kosovo",  # not an ISO 3166 code at all, so it has no name to shorten
+}
+
+
+def country_label(iso2):
+    """The name to annotate a country with, falling back on its alpha-2 code."""
+    return SHORT_COUNTRY_NAMES.get(iso2) or COUNTRY_NAMES.get(iso2, iso2)
 
 
 # ------------------------------------------------------------------ compute
@@ -330,8 +380,10 @@ def calculate_scatter_data(yearly_costs_dict, discount_rate_text):
     """Mirrors plot_scatter() in analysis_main.py with divide_by_marketcap.
 
     Returns {iso2: (gdp per capita in dollars, climate financing as a
-    percentage of that country's GDP over the arbitrage period)}, over the
-    whole horizon covered by the bars above.
+    percentage of that country's GDP over the arbitrage period, climate
+    financing in trillion dollars)}, over the whole horizon covered by the bars
+    above. The third element is not plotted; it is the country's total climate
+    finance need, which picks the countries to annotate.
     """
     discount_rate = DISCOUNT_RATE_MAP[discount_rate_text]
     year_start = YEAR_START_ENDS[0][0]
@@ -355,7 +407,7 @@ def calculate_scatter_data(yearly_costs_dict, discount_rate_text):
             year_start,
         )
         percentage = pv * 1e12 / (gdp_marketcap[country] * arbitrage_period) * 100
-        out[country] = (gdp_per_capita[country], percentage)
+        out[country] = (gdp_per_capita[country], percentage, pv)
     return out
 
 
@@ -413,10 +465,14 @@ SCATTER_BLUE_MARKERS = BLUE_LINES[1:]
 # Left out of the scatter, as in plot_scatter(): neither is in the World Bank
 # GDP series that the x axis comes from.
 SCATTER_SKIP_COUNTRIES = {"TW", "XK"}
-# A country is labelled unless it sits in the crowded bottom-left corner, as
-# in analysis_main.py. Raising the y threshold thins out the labels.
-SCATTER_ANNOTATE_MAX_X = 20_000
-SCATTER_ANNOTATE_MAX_Y = 5
+# Which countries get an alpha-2 label: the top few of each group by total
+# climate finance need, as in _do_country_specific_scc_part8_grid_figure() of
+# ../great_carbon_arbitrage/analysis_country_specific.py with
+# rank_by="climate_finance_need". The regions are fewer and larger than the
+# levels of development, and so fewer countries per group are annotated, to keep
+# the panels readable.
+SCATTER_ANNOTATE_TOP_K_BY_DEVELOPMENT = 4
+SCATTER_ANNOTATE_TOP_K_BY_REGION = 2
 
 TEXT = "#1a1a1a"
 MUTED = "#6b6b6b"
@@ -556,7 +612,18 @@ def report_scatter_coverage(yearly_costs_dict, scatter_data):
             print(f"scatter: not classified {name}:", unclassified)
 
 
-def draw_scatter_panel(ax, scatter_data, group_map, groups, colors, panel_letter):
+def draw_scatter_panel(
+    ax, scatter_data, group_map, groups, colors, panel_letter, top_k
+):
+    """Draw one scatter panel; return (label Text objects, marker coordinates).
+
+    The return value is what nudge_scatter_labels() needs to lay the labels out,
+    which has to happen after the axes limits are final and so cannot happen
+    here.
+    """
+    labels = []
+    marker_xs, marker_ys = [], []
+
     for group, color in zip(groups, colors):
         countries = group_map[group]
         points = [
@@ -564,9 +631,15 @@ def draw_scatter_panel(ax, scatter_data, group_map, groups, colors, panel_letter
             for country in sorted(scatter_data)
             if country in countries
         ]
+        # The top countries of the group by total climate finance need, i.e. by
+        # the present value the y axis divides by GDP.
+        annotated = {
+            point[0]
+            for point in sorted(points, key=lambda p: p[3], reverse=True)[:top_k]
+        }
         ax.plot(
-            [x for _, x, _ in points],
-            [y for _, _, y in points],
+            [x for _, x, _, _ in points],
+            [y for _, _, y, _ in points],
             color=color,
             linewidth=0,
             marker="o",
@@ -576,17 +649,18 @@ def draw_scatter_panel(ax, scatter_data, group_map, groups, colors, panel_letter
             label=TICK_LABELS.get(group, group),
             zorder=3,
         )
-        for country, x, y in points:
-            if x <= SCATTER_ANNOTATE_MAX_X and y <= SCATTER_ANNOTATE_MAX_Y:
+        marker_xs += [x for _, x, _, _ in points]
+        marker_ys += [y for _, _, y, _ in points]
+
+        for country, x, y, _ in points:
+            if country not in annotated:
                 continue
-            ax.annotate(
-                country,
-                (x, y),
-                textcoords="offset points",
-                xytext=(0, 5),
-                ha="center",
-                fontsize=9,
-                color=MUTED,
+            # Right on the marker, for nudge_scatter_labels() to push off it.
+            labels.append(
+                ax.text(
+                    x, y, country_label(country), ha="center", va="center",
+                    fontsize=9, color=TEXT, zorder=4,
+                )
             )
 
     ax.set_xlabel("GDP per capita (dollars)")
@@ -598,6 +672,49 @@ def draw_scatter_panel(ax, scatter_data, group_map, groups, colors, panel_letter
     )
 
     ax.legend(loc="upper right", handlelength=1.0)
+
+    return labels, (marker_xs, marker_ys)
+
+
+def nudge_scatter_labels(ax, labels, marker_coords):
+    """Push the country labels of a scatter panel off each other and off the
+    markers, and link each moved label back to its marker with a thin line.
+
+    Both panels crowd most of their labels into the same low GDP-per-capita
+    corner, where a fixed offset would leave the country names on top of each
+    other. adjustText does the layout; marker_coords are the points it must keep
+    the labels clear of, on top of the labels themselves.
+
+    Call this only once the axes limits are final: the layout is computed in
+    display space, so it does not survive a later rescale.
+    """
+    from adjustText import adjust_text
+
+    ax.figure.canvas.draw()  # resolve constrained_layout before measuring text
+    # The forces are well above the adjustText defaults, which leave the labels
+    # of the corner sitting on the markers, and the explode radius is what gets
+    # the ones buried deepest in it out into open space at all.
+    adjust_text(
+        labels,
+        x=marker_coords[0],
+        y=marker_coords[1],
+        ax=ax,
+        force_text=(1.2, 1.5),
+        force_static=(1.0, 1.4),
+        force_explode=(0.5, 1.0),
+        force_pull=(0.002, 0.002),
+        explode_radius=80,
+        expand=(1.7, 2.0),
+        # Marker avoidance may only push a label up. Left to itself the solver
+        # drops the labels of the low-lying countries into the empty strip under
+        # the markers, where the axis floor stops them and the widest of them
+        # (the long country names) then overlap each other with nowhere to go;
+        # above the markers there is room.
+        only_move={"text": "xy", "static": "xy+", "explode": "xy", "pull": "xy"},
+        iter_lim=500,
+        min_arrow_len=4,
+        arrowprops=dict(arrowstyle="-", color=MUTED, linewidth=0.6, shrinkB=3),
+    )
 
 
 def main():
@@ -633,10 +750,14 @@ def main():
                           "c", ymax)
     draw_timeseries_panel(ax_d, yearly_plot_data, BY_REGION, WARM_LINES,
                           "d", ymax)
-    draw_scatter_panel(ax_e, scatter_data, LEVEL_DEVELOPMENT_MAP,
-                       SCATTER_BY_DEVELOPMENT, SCATTER_BLUE_MARKERS, "e")
-    draw_scatter_panel(ax_f, scatter_data, BY_REGION_MAP, BY_REGION,
-                       WARM_LINES, "f")
+    labels_e, markers_e = draw_scatter_panel(
+        ax_e, scatter_data, LEVEL_DEVELOPMENT_MAP, SCATTER_BY_DEVELOPMENT,
+        SCATTER_BLUE_MARKERS, "e", SCATTER_ANNOTATE_TOP_K_BY_DEVELOPMENT,
+    )
+    labels_f, markers_f = draw_scatter_panel(
+        ax_f, scatter_data, BY_REGION_MAP, BY_REGION, WARM_LINES, "f",
+        SCATTER_ANNOTATE_TOP_K_BY_REGION,
+    )
     draw_timeseries_panel(
         ax_g,
         sensitivity_plot_data,
@@ -665,6 +786,9 @@ def main():
     for ax in (ax_e, ax_f):
         ax.set_xlim(ax_e.get_xlim())
         ax.set_ylim(ax_e.get_ylim())
+    # After the limits, which the label layout is measured against.
+    nudge_scatter_labels(ax_e, labels_e, markers_e)
+    nudge_scatter_labels(ax_f, labels_f, markers_f)
 
     fig.savefig(REPO / "plots" / "climate_finance_representations.png", dpi=200, bbox_inches="tight")
     print(f"Wrote {REPO / 'plots' / 'climate_finance_representations.png'}")
