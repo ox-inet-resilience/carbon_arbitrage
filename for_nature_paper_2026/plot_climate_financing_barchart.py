@@ -14,14 +14,17 @@ the same two columns. Its y axis is the same present value as row one, just
 divided by GDP instead of summed over a group, so the whole figure stays on
 one scenario and one set of numbers.
 
-A fourth row, spanning both columns, ports the left subplot of
+A fourth row, in the left column only, ports the left subplot of
 make_yearly_climate_financing_plot_SENSITIVITY_ANALYSIS() of the same file:
 the world annual (non-discounted) series of row two, redrawn once per
-alternative assumption. The variants are read straight out of the sensitivity
-JSON the website already ships, so this row needs no extra input; that also
-bounds it to the two dimensions the JSON varies (renewable lifetime and the
-learning curve). The "lifetime by level of development" and "LCOE proxy"
-lines of the original have no counterpart on the website and are left out.
+alternative assumption. Four of the five variants are read straight out of the
+sensitivity JSON the website already ships, which bounds them to the two
+dimensions that JSON varies (renewable lifetime and the learning curve). The
+fifth, the "LCOE proxy", costs the avoided coal generation at a levelised cost
+of electricity instead of costing the renewable build-out; the website ships no
+such variant, so it is read from a JSON that
+dump_lcoe_proxy_climate_financing.py dumps out of analysis_main. Only the
+"lifetime by level of development" line of the original is left out.
 
 The country groupings and the GDP series are read by evaluating the js/
 modules with node, so they cannot drift from the website.
@@ -48,9 +51,11 @@ COAL_EXPORT_DATA_PATH = (
 )
 GROUPING_PATH = REPO / "js" / "countries_grouping.js"
 GDP_MARKETCAP_PATH = REPO / "js" / "all_countries_gdp_marketcap_2020_data.js"
-# The one input the website does not carry, copied from
-# ../great_carbon_arbitrage/data/ (the x axis of the scatter row).
+# The two inputs the website does not carry. The first is copied from
+# ../great_carbon_arbitrage/data/ (the x axis of the scatter row), the second is
+# written by dump_lcoe_proxy_climate_financing.py (one line of the last row).
 GDP_PER_CAPITA_PATH = REPO / "data" / "all_countries_gdp_per_capita_2020.json"
+LCOE_PROXY_PATH = REPO / "data" / "climate_financing_yearly_lcoe_proxy.json"
 
 # ---------------------------------------------------------------- constants
 # Mirrors js/common.js
@@ -94,9 +99,14 @@ DEFAULT_KEY = sensitivity_key()
 DEFAULT_DISCOUNT_RATE = "2.8% (WACC)"
 
 # Row four: (label, key, linestyle), the default drawn solid and every
-# deviation from it dotted, as in the original. These are the only two
+# deviation from it dotted, as in the original. All but the last are the two
 # dimensions of the sensitivity JSON that the original also varies; appending
 # e.g. sensitivity_key(energy_storage="Not included") adds a further line.
+# The LCOE proxy is not a key of that JSON but a whole other costing method, so
+# it is marked with a sentinel and read from LCOE_PROXY_PATH instead. It also
+# has no energy-storage term, where every line above it is priced with
+# short-term + long-term storage: part of the gap between them is that.
+LCOE_PROXY_KEY = "__lcoe_proxy__"
 SENSITIVITY_VARIANTS = [
     ("30Y, learning", sensitivity_key(), "-"),
     ("30Y, no learning", sensitivity_key(learning_curve=NO_LEARNING), "dotted"),
@@ -106,6 +116,7 @@ SENSITIVITY_VARIANTS = [
         sensitivity_key(learning_curve=NO_LEARNING, lifetime="50"),
         "dotted",
     ),
+    ("LCOE proxy", LCOE_PROXY_KEY, "dotted"),
 ]
 
 
@@ -164,6 +175,17 @@ def load_gdp_per_capita(path=GDP_PER_CAPITA_PATH):
     with open(path) as f:
         # json.loads accepts the bare NaN token that the World Bank export uses.
         return {k: v for k, v in json.load(f).items() if not math.isnan(v)}
+
+
+def load_lcoe_proxy(path=LCOE_PROXY_PATH):
+    """{iso2: [trillion dollars per year]}, the shape of one sensitivity key."""
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"{path} is missing; regenerate it with "
+            "for_nature_paper_2026/dump_lcoe_proxy_climate_financing.py"
+        )
+    with open(path) as f:
+        return json.load(f)
 
 
 LEVEL_DEVELOPMENT_MAP, BY_REGION_MAP = load_groupings()
@@ -257,17 +279,22 @@ def calculate_sensitivity_yearly_plot_data(data):
     Mirrors calculate_yearly_world_cost() in the left subplot of
     make_yearly_climate_financing_plot_SENSITIVITY_ANALYSIS(). Takes the whole
     sensitivity JSON rather than one scenario out of it, since the point of the
-    panel is to compare scenarios.
+    panel is to compare scenarios; the one variant that JSON does not hold, the
+    LCOE proxy, is read from its own file.
 
     Returns {variant_label: [value_per_year]}.
     """
     out = {}
     for label, key, _ in SENSITIVITY_VARIANTS:
-        if key not in data:
+        if key == LCOE_PROXY_KEY:
+            variant = load_lcoe_proxy()
+        elif key in data:
+            variant = data[key]
+        else:
             raise KeyError(f"{key!r} not in the sensitivity data")
         # Multiplication by 1e3 converts trillion to billion dollars, so the
         # panel shares its unit with the time-series row above.
-        out[label] = [v * 1e3 for v in get_yearly_cost(data[key])]
+        out[label] = [v * 1e3 for v in get_yearly_cost(variant)]
     return out
 
 
@@ -322,7 +349,7 @@ WARM_LINES = ["#D6331F", "#EF7C2B", "#F0B429", "#9C6B1E", "#B5495B", "#7A4B8C"]
 # Sensitivity row: the default assumption in the black of "World" above, the
 # deviations in one colour each, and told apart from the rows above by the
 # dotted linestyle rather than by hue.
-SENSITIVITY_LINES = ["#1a1a1a", "#1F5F96", "#D6331F", "#EF7C2B"]
+SENSITIVITY_LINES = ["#1a1a1a", "#1F5F96", "#D6331F", "#EF7C2B", "#7A4B8C"]
 
 BY_DEVELOPMENT = [
     "World",
@@ -558,18 +585,15 @@ def main():
     xmax = max(totals) * 1.15  # shared scale, so the two panels stay comparable
     peaks = [max(yearly_plot_data[g]) for g in BY_DEVELOPMENT + BY_REGION]
     ymax = max(peaks) * 1.15
-    # The sensitivity row gets its own scale: the no-learning variants run well
-    # above the World line of row two.
-    sensitivity_ymax = max(max(v) for v in sensitivity_plot_data.values()) * 1.15
 
-    # The last row is one panel spanning both columns, so it needs a gridspec
-    # rather than a plain subplots() grid.
+    # The last row holds a single panel in the left column only, so it needs a
+    # gridspec rather than a plain subplots() grid.
     fig = plt.figure(figsize=(12, 16.8), constrained_layout=True)
     gs = fig.add_gridspec(4, 2)
     ax_a, ax_b = fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[0, 1])
     ax_c, ax_d = fig.add_subplot(gs[1, 0]), fig.add_subplot(gs[1, 1])
     ax_e, ax_f = fig.add_subplot(gs[2, 0]), fig.add_subplot(gs[2, 1])
-    ax_g = fig.add_subplot(gs[3, :])
+    ax_g = fig.add_subplot(gs[3, 0])
     draw_panel(ax_a, plot_data, BY_DEVELOPMENT, BLUES,
                "By level of development", "a", xmax)
     draw_panel(ax_b, plot_data, BY_REGION, WARMS, "By region", "b", xmax)
@@ -587,7 +611,9 @@ def main():
         [label for label, _, _ in SENSITIVITY_VARIANTS],
         SENSITIVITY_LINES,
         "g",
-        sensitivity_ymax,
+        # Same scale as the time-series row, so the sensitivity spread reads
+        # directly against panels c and d.
+        ymax,
         linestyles=[linestyle for _, _, linestyle in SENSITIVITY_VARIANTS],
         ylabel="Global annual climate financing\n(billion dollars)",
     )
@@ -596,8 +622,8 @@ def main():
         ax.set_xlim(ax_e.get_xlim())
         ax.set_ylim(ax_e.get_ylim())
 
-    fig.savefig(REPO / "barchart_split.png", dpi=200, bbox_inches="tight")
-    print(f"Wrote {REPO / 'barchart_split.png'}")
+    fig.savefig(REPO / "plots" / "climate_finance_representations.png", dpi=200, bbox_inches="tight")
+    print(f"Wrote {REPO / 'plots' / 'climate_finance_representations.png'}")
 
 
 if __name__ == "__main__":
