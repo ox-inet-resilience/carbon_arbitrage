@@ -116,11 +116,11 @@ DEFAULT_DISCOUNT_RATE = "2.8% (WACC)"
 # short-term + long-term storage: part of the gap between them is that.
 LCOE_PROXY_KEY = "__lcoe_proxy__"
 SENSITIVITY_VARIANTS = [
-    ("30Y, learning", sensitivity_key(), "-"),
-    ("30Y, no learning", sensitivity_key(learning_curve=NO_LEARNING), "dotted"),
-    ("50Y, learning", sensitivity_key(lifetime="50"), "dotted"),
+    ("30Y, L", sensitivity_key(), "-"),
+    ("30Y, no L", sensitivity_key(learning_curve=NO_LEARNING), "dotted"),
+    ("50Y, L", sensitivity_key(lifetime="50"), "dotted"),
     (
-        "50Y, no learning",
+        "50Y, no L",
         sensitivity_key(learning_curve=NO_LEARNING, lifetime="50"),
         "dotted",
     ),
