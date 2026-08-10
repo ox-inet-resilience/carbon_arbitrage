@@ -111,10 +111,15 @@ def sensitivity_key(
 DEFAULT_KEY = sensitivity_key()
 DEFAULT_DISCOUNT_RATE = "2.8% (WACC)"
 
-# Row four: (label, key, linestyle), the default drawn solid and every
-# deviation from it dotted, as in the original. All but the last are the two
-# dimensions of the sensitivity JSON that the original also varies; appending
-# e.g. sensitivity_key(energy_storage="Not included") adds a further line.
+# Row four: (label, key, linestyle). All but the last are the two dimensions of
+# the sensitivity JSON that the original also varies; appending e.g.
+# sensitivity_key(energy_storage="Not included") adds a further line. The
+# original draws the default solid and every deviation dotted; here the two
+# 30-year lines, which differ only in the learning curve and so are the panel's
+# main comparison, are both solid, the 50-year line stays dotted, and the LCOE
+# proxy is dashed. The combination of the last two of the original,
+# sensitivity_key(learning_curve=NO_LEARNING, lifetime="50"), is dropped: it is
+# the highest line by far and only crowds the top of the panel.
 # The LCOE proxy is not a key of that JSON but a whole other costing method, so
 # it is marked with a sentinel and read from LCOE_PROXY_PATH instead. It also
 # has no energy-storage term, where every line above it is priced with
@@ -122,14 +127,9 @@ DEFAULT_DISCOUNT_RATE = "2.8% (WACC)"
 LCOE_PROXY_KEY = "__lcoe_proxy__"
 SENSITIVITY_VARIANTS = [
     ("30Y, L", sensitivity_key(), "-"),
-    ("30Y, no L", sensitivity_key(learning_curve=NO_LEARNING), "dotted"),
+    ("30Y, no L", sensitivity_key(learning_curve=NO_LEARNING), "-"),
     ("50Y, L", sensitivity_key(lifetime="50"), "dotted"),
-    (
-        "50Y, no L",
-        sensitivity_key(learning_curve=NO_LEARNING, lifetime="50"),
-        "dotted",
-    ),
-    ("LCOE proxy", LCOE_PROXY_KEY, "dotted"),
+    ("LCOE proxy", LCOE_PROXY_KEY, "dashed"),
 ]
 
 # Row four, right column: the same shape, but sweeping the one dimension the
@@ -426,10 +426,9 @@ WARMS = ["#FBE3A6", "#F7B54A", "#EF7C2B", "#D6331F"]
 BLUE_LINES = ["#1a1a1a", "#1F5F96", "#5A9BCB", "#8FC0DE"]
 WARM_LINES = ["#D6331F", "#EF7C2B", "#F0B429", "#9C6B1E", "#B5495B", "#7A4B8C"]
 
-# Sensitivity row: the default assumption in the black of "World" above, the
-# deviations in one colour each, and told apart from the rows above by the
-# dotted linestyle rather than by hue.
-SENSITIVITY_LINES = ["#1a1a1a", "#1F5F96", "#D6331F", "#EF7C2B", "#7A4B8C"]
+# Sensitivity row: the default assumption in the black of "World" above, and
+# the deviations in one colour each, in the order of SENSITIVITY_VARIANTS.
+SENSITIVITY_LINES = ["#1a1a1a", "#1F5F96", "#D6331F", "#7A4B8C"]
 
 # Storage row: the two deviations in the same two colours the panel beside it
 # gives its first two deviations, and the default in the same black, so the
@@ -461,18 +460,26 @@ TICK_LABELS = {
 # keeps the order and colour of the rows above, so a group is the same hue in
 # all three rows.
 SCATTER_BY_DEVELOPMENT = [g for g in BY_DEVELOPMENT if g != "World"]
-SCATTER_BLUE_MARKERS = BLUE_LINES[1:]
+# The three levels of development overlap heavily in this panel, so they get
+# their own ramp rather than the line colours of panel c: still the cool family
+# of the left column, but separated by hue (navy -> blue -> cyan) on top of
+# lightness, which the open markers of a crowded scatter need to stay apart.
+SCATTER_BLUE_MARKERS = ["#0B2C5A", "#2E9BD6", "#6FD3C8"]
 # Left out of the scatter, as in plot_scatter(): neither is in the World Bank
 # GDP series that the x axis comes from.
 SCATTER_SKIP_COUNTRIES = {"TW", "XK"}
-# Which countries get an alpha-2 label: the top few of each group by total
-# climate finance need, as in _do_country_specific_scc_part8_grid_figure() of
+# How many countries a panel names, ranked by total climate finance need as in
+# _do_country_specific_scc_part8_grid_figure() of
 # ../great_carbon_arbitrage/analysis_country_specific.py with
-# rank_by="climate_finance_need". The regions are fewer and larger than the
-# levels of development, and so fewer countries per group are annotated, to keep
-# the panels readable.
-SCATTER_ANNOTATE_TOP_K_BY_DEVELOPMENT = 4
-SCATTER_ANNOTATE_TOP_K_BY_REGION = 2
+# rank_by="climate_finance_need". The count is for the whole panel, filled a
+# rank at a time across the groups (every group's biggest, then every group's
+# second biggest, ...), so a count that is not a multiple of the number of
+# groups still names at least the top of each and spends what is left on the
+# groups with the largest need. Panel e is left unnamed (0): its point is the
+# split by level of development, which the labels only crowd, and the countries
+# worth naming are named in panel f anyway.
+SCATTER_ANNOTATE_N_BY_DEVELOPMENT = 0
+SCATTER_ANNOTATE_N_BY_REGION = 15
 
 TEXT = "#1a1a1a"
 MUTED = "#6b6b6b"
@@ -564,6 +571,7 @@ def draw_timeseries_panel(
     ymax,
     linestyles=None,
     ylabel="Annual climate financing (billion dollars)",
+    legend_kwargs=None,
 ):
     for i, (group, color) in enumerate(zip(groups, colors)):
         ax.plot(
@@ -587,7 +595,9 @@ def draw_timeseries_panel(
         fontsize=15, fontweight="bold", va="top", ha="right",
     )
 
-    ax.legend(loc="upper right", handlelength=1.6)
+    # The default corner is empty in every panel but g, which passes its own
+    # placement in.
+    ax.legend(**{"loc": "upper right", "handlelength": 1.6, **(legend_kwargs or {})})
 
 
 def report_scatter_coverage(yearly_costs_dict, scatter_data):
@@ -612,10 +622,54 @@ def report_scatter_coverage(yearly_costs_dict, scatter_data):
             print(f"scatter: not classified {name}:", unclassified)
 
 
+def group_points(scatter_data, group_map, group):
+    """The (iso2, x, y, need) tuples of one group, in ISO code order."""
+    return [
+        (country, *scatter_data[country])
+        for country in sorted(scatter_data)
+        if country in group_map[group]
+    ]
+
+
+def pick_annotated(scatter_data, group_map, groups, n):
+    """The n countries to name in a panel, taken a rank at a time per group.
+
+    Ranking is by total climate finance need, i.e. by the present value the y
+    axis divides by GDP. Going rank by rank rather than straight down a pooled
+    ranking is what keeps the small groups on the panel at all: pooled, the
+    largest region would take most of the fifteen.
+    """
+    ranked = {
+        group: sorted(
+            group_points(scatter_data, group_map, group),
+            key=lambda p: p[3],
+            reverse=True,
+        )
+        for group in groups
+    }
+    out = set()
+    for rank in range(max(len(points) for points in ranked.values())):
+        if len(out) >= n:
+            break
+        # Within a rank, the largest need first, so a partial rank goes to the
+        # groups that dominate the total.
+        tier = sorted(
+            (ranked[group][rank] for group in groups if rank < len(ranked[group])),
+            key=lambda p: p[3],
+            reverse=True,
+        )
+        out.update(point[0] for point in tier[: n - len(out)])
+    return out
+
+
 def draw_scatter_panel(
-    ax, scatter_data, group_map, groups, colors, panel_letter, top_k
+    ax, scatter_data, group_map, groups, colors, panel_letter, n_annotate,
+    only_annotated=False,
 ):
     """Draw one scatter panel; return (label Text objects, marker coordinates).
+
+    With only_annotated, the panel keeps just the named countries' markers, so
+    it reads as a labelled selection rather than a cloud with a few names on it.
 
     The return value is what nudge_scatter_labels() needs to lay the labels out,
     which has to happen after the axes limits are final and so cannot happen
@@ -623,20 +677,12 @@ def draw_scatter_panel(
     """
     labels = []
     marker_xs, marker_ys = [], []
+    annotated = pick_annotated(scatter_data, group_map, groups, n_annotate)
 
     for group, color in zip(groups, colors):
-        countries = group_map[group]
-        points = [
-            (country, *scatter_data[country])
-            for country in sorted(scatter_data)
-            if country in countries
-        ]
-        # The top countries of the group by total climate finance need, i.e. by
-        # the present value the y axis divides by GDP.
-        annotated = {
-            point[0]
-            for point in sorted(points, key=lambda p: p[3], reverse=True)[:top_k]
-        }
+        points = group_points(scatter_data, group_map, group)
+        if only_annotated:
+            points = [point for point in points if point[0] in annotated]
         ax.plot(
             [x for _, x, _, _ in points],
             [y for _, _, y, _ in points],
@@ -690,6 +736,8 @@ def nudge_scatter_labels(ax, labels, marker_coords):
     """
     from adjustText import adjust_text
 
+    if not labels:  # a panel drawn with top_k=0 has nothing to lay out
+        return
     ax.figure.canvas.draw()  # resolve constrained_layout before measuring text
     # The forces are well above the adjustText defaults, which leave the labels
     # of the corner sitting on the markers, and the explode radius is what gets
@@ -752,11 +800,11 @@ def main():
                           "d", ymax)
     labels_e, markers_e = draw_scatter_panel(
         ax_e, scatter_data, LEVEL_DEVELOPMENT_MAP, SCATTER_BY_DEVELOPMENT,
-        SCATTER_BLUE_MARKERS, "e", SCATTER_ANNOTATE_TOP_K_BY_DEVELOPMENT,
+        SCATTER_BLUE_MARKERS, "e", SCATTER_ANNOTATE_N_BY_DEVELOPMENT,
     )
     labels_f, markers_f = draw_scatter_panel(
         ax_f, scatter_data, BY_REGION_MAP, BY_REGION, WARM_LINES, "f",
-        SCATTER_ANNOTATE_TOP_K_BY_REGION,
+        SCATTER_ANNOTATE_N_BY_REGION, only_annotated=True,
     )
     draw_timeseries_panel(
         ax_g,
@@ -769,6 +817,17 @@ def main():
         ymax,
         linestyles=[linestyle for _, _, linestyle in SENSITIVITY_VARIANTS],
         ylabel="Global annual climate financing\n(billion dollars)",
+        # Every corner of this panel is occupied: the 2020s peak takes the top
+        # left, the no-learning line the top right from mid-century on, and the
+        # other two the floor. The one clear patch is the block the lines vacate
+        # between the peak and that divergence, so the legend is pinned there by
+        # hand rather than left to loc="best".
+        legend_kwargs=dict(
+            loc="upper left",
+            bbox_to_anchor=(0.07, 0.99),
+            handlelength=1.2,
+            fontsize=10,
+        ),
     )
     draw_timeseries_panel(
         ax_h,
