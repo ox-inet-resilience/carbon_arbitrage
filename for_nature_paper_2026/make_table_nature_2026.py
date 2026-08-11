@@ -6,7 +6,7 @@ Four columns, 2024-2030 / 2024-2050 / 2024-2070 / 2024-2100, and two blocks
 of rows:
 
   * the present value of the cost of phasing coal out and replacing it,
-    for the world and for each country group, summed out of
+    for the world, summed out of
     js/website_sensitivity_climate_financing.json -- the same per-country,
     per-year series js/climate_financing.js plots, discounted the same way;
   * the avoided emissions and, for each of two social costs of carbon, the
@@ -18,11 +18,6 @@ Both are read at the page defaults (learning curve on, 30-year renewable
 lifetime, 50% solar / 25% onshore / 25% offshore, short- + long-term storage,
 2.8% WACC), i.e. the same scenario as
 plot_climate_financing_barchart.py, whose constants and loaders this reuses.
-
-The country groups of the original table are not quite the website's: it
-splits its "Emerging market and developing countries" into China and the rest,
-so China is subtracted out of the emerging-market group here. Its "Advanced
-countries" is the website's "Developed Countries".
 
 The two social costs of carbon are the $80 and $190/tCO2eq of the original.
 The sensitivity JSON only carries benefits on a 20-dollar grid, but they are
@@ -47,7 +42,6 @@ from plot_climate_financing_barchart import (
     DISCOUNT_RATE_MAP,
     DATA_PATH,
     LEARNING,
-    LEVEL_DEVELOPMENT_MAP,
     NGFS_PEG_YEAR,
     REPO,
     calculate_discounted_sum,
@@ -62,33 +56,11 @@ END_YEARS = [2030, 2050, 2070, 2100]
 # The social costs of carbon the table is cut at, in dollars per tCO2eq.
 SOCIAL_COSTS_OF_CARBON = [80, 190]
 
-CHINA = "CN"
-
-
-def group_countries():
-    """{row label: set of iso2}, in the order the rows are printed.
-
-    Everything but the world is a subset of it, and the four indented rows
-    below "Advanced countries" partition the non-advanced remainder.
-    """
-    developed = LEVEL_DEVELOPMENT_MAP["Developed Countries"]
-    emerging = LEVEL_DEVELOPMENT_MAP["Emerging Market Countries"]
-    developing = LEVEL_DEVELOPMENT_MAP["Developing Countries"]
-    return {
-        "of which: Advanced countries": developed,
-        "        Emerging market and developing countries": emerging | developing,
-        "        China": {CHINA},
-        "        Emerging market countries without China": emerging - {CHINA},
-        "        Developing countries": developing,
-    }
-
 
 def load_costs():
-    """Present value of the cost, {end year: {row label: trillion dollars}}.
+    """Present value of the cost, {end year: trillion dollars}.
 
-    The world row is the sum over every country of the dataset, which is not
-    the same as the sum of the group rows: the groupings do not have to cover
-    it.
+    Summed over every country of the dataset.
     """
     with open(DATA_PATH) as f:
         data = json.load(f)
@@ -97,11 +69,9 @@ def load_costs():
     yearly_costs = data[DEFAULT_KEY]
     discount_rate = DISCOUNT_RATE_MAP[DEFAULT_DISCOUNT_RATE]
 
-    def present_value(end_year, countries=None):
+    def present_value(end_year):
         out = 0.0
-        for country, series in yearly_costs.items():
-            if countries is not None and country not in countries:
-                continue
+        for series in yearly_costs.values():
             out += calculate_discounted_sum(
                 series[YEAR_START - 2022 : end_year + 1 - 2022],
                 discount_rate,
@@ -109,19 +79,7 @@ def load_costs():
             )
         return out
 
-    groups = group_countries()
-    return {
-        end_year: {
-            "Costs of coal phase-out and replacement (in $ trillions)": present_value(
-                end_year
-            ),
-            **{
-                label: present_value(end_year, countries)
-                for label, countries in groups.items()
-            },
-        }
-        for end_year in END_YEARS
-    }
+    return {end_year: present_value(end_year) for end_year in END_YEARS}
 
 
 def load_avoided_emissions():
@@ -156,11 +114,9 @@ def main():
 
     rows = [
         [""] + [f"{YEAR_START}-{end_year}" for end_year in END_YEARS],
-        row(cost_label, [costs[y][cost_label] for y in END_YEARS]),
+        row(cost_label, [costs[y] for y in END_YEARS]),
+        row("Avoided emissions (Gt CO2)", [emissions[y] for y in END_YEARS]),
     ]
-    for label in group_countries():
-        rows.append(row(label, [costs[y][label] for y in END_YEARS]))
-    rows.append(row("Avoided emissions (Gt CO2)", [emissions[y] for y in END_YEARS]))
     rows.append(
         row(
             # Not in the original table, and the one row above the social-cost
@@ -169,14 +125,14 @@ def main():
             # of carbon, so subtracting it from a social cost gives the net
             # benefit per ton below.
             "Cost per avoided tCO2 ($)",
-            [costs[y][cost_label] / emissions[y] * 1000 for y in END_YEARS],
+            [costs[y] / emissions[y] * 1000 for y in END_YEARS],
         )
     )
 
     for scc in SOCIAL_COSTS_OF_CARBON:
         # Gt CO2 * dollars per tCO2 / 1000 = trillion dollars.
         benefits = {y: emissions[y] * scc / 1000 for y in END_YEARS}
-        net = {y: benefits[y] - costs[y][cost_label] for y in END_YEARS}
+        net = {y: benefits[y] - costs[y] for y in END_YEARS}
         rows.extend(
             [
                 banner(
@@ -204,7 +160,7 @@ def main():
                 ),
                 row(
                     "Net benefits in percent of cost",
-                    [net[y] / costs[y][cost_label] * 100 for y in END_YEARS],
+                    [net[y] / costs[y] * 100 for y in END_YEARS],
                 ),
             ]
         )
