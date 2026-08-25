@@ -48,6 +48,7 @@ import subprocess
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+from matplotlib.transforms import Bbox
 
 # This script lives one directory down, so every path below stays anchored to
 # the repository root and the script runs from any working directory.
@@ -469,6 +470,12 @@ SCATTER_SKIP_COUNTRIES = {"TW", "XK"}
 SCATTER_ANNOTATE_N_BY_DEVELOPMENT = 0
 SCATTER_ANNOTATE_N_BY_REGION = 15
 
+# How far above its marker a country label starts, in points, and how far its
+# box has to stay inside the panel, in the same unit. Both are seeds for
+# nudge_scatter_labels(), which does the real layout.
+LABEL_LIFTOFF = 10
+LABEL_MARGIN = 2
+
 TEXT = "#1a1a1a"
 MUTED = "#6b6b6b"
 
@@ -727,13 +734,42 @@ def nudge_scatter_labels(ax, labels, marker_coords):
     if not labels:  # a panel drawn with top_k=0 has nothing to lay out
         return
     ax.figure.canvas.draw()  # resolve constrained_layout before measuring text
+    renderer = ax.figure.canvas.get_renderer()
+    # Where each label's leader line has to end up: the marker it names, which is
+    # where draw_scatter_panel() left it. Passed to the solver explicitly, so the
+    # labels themselves can be moved off their markers first.
+    targets = [label.get_position() for label in labels]
+    # A label whose box is centred on a point is a tie the solver breaks by
+    # pushing it right, and only right: the upward half of the push is what
+    # only_move drops below. That pins USA's label on its own marker, the one
+    # marker with no room to its right -- every iteration pushes the label into
+    # the panel edge and the containment step puts it straight back. Starting the
+    # labels a little above their markers gives that push somewhere to go.
+    offset = ax.transData.inverted().transform
+    for label, (x, y) in zip(labels, targets):
+        px, py = ax.transData.transform((x, y))
+        label.set_position(offset((px, py + LABEL_LIFTOFF)))
+    # The legend is not one of the points, and the solver knows nothing about it
+    # otherwise, so it is free to park a country name on top of it -- which is
+    # what it did with Colombia's. Hand it the legend's own box as one more thing
+    # to keep the labels off. It has to go in data coordinates: adjustText puts
+    # whatever it is given as an obstacle through the data transform, unlike the
+    # texts and points, which it measures itself.
+    obstacles = []
+    legend = ax.get_legend()
+    if legend is not None:
+        box = legend.get_window_extent(renderer)
+        obstacles.append(Bbox(ax.transData.inverted().transform(box.get_points())))
     # The forces are well above the adjustText defaults, which leave the labels
     # of the corner sitting on the markers, and the explode radius is what gets
     # the ones buried deepest in it out into open space at all.
-    adjust_text(
+    _, arrows = adjust_text(
         labels,
         x=marker_coords[0],
         y=marker_coords[1],
+        target_x=[x for x, _ in targets],
+        target_y=[y for _, y in targets],
+        objects=obstacles or None,
         ax=ax,
         force_text=(1.2, 1.5),
         force_static=(1.0, 1.4),
@@ -751,6 +787,38 @@ def nudge_scatter_labels(ax, labels, marker_coords):
         min_arrow_len=4,
         arrowprops=dict(arrowstyle="-", color=MUTED, linewidth=0.6, shrinkB=3),
     )
+    keep_labels_inside(ax, labels, targets, arrows)
+
+
+def keep_labels_inside(ax, labels, targets, arrows, margin=LABEL_MARGIN):
+    """Pull back any label that ended up hanging over the edge of the panel.
+
+    adjustText contains the labels itself, but only up to its last step, which
+    swaps the boxes of every pair of labels whose leader lines cross. The boxes
+    keep their own widths through the swap, so a long country name landing in a
+    short one's box comes out over the spine, and over the axis label beyond it.
+    Move those back in, and take their leader lines with them.
+    """
+    ax.figure.canvas.draw()  # the swapped positions are not measurable until then
+    renderer = ax.figure.canvas.get_renderer()
+    frame = ax.patch.get_extents()
+    pad = margin * ax.figure.dpi / 72
+    by_label = {id(arrow.patchA): arrow for arrow in arrows}
+
+    for label, target in zip(labels, targets):
+        box = label.get_window_extent(renderer)
+        # One of the two terms of each pair is always zero unless the label is
+        # wider (or taller) than the whole panel, which none of them is.
+        dx = max(frame.xmin + pad - box.xmin, 0) + min(frame.xmax - pad - box.xmax, 0)
+        dy = max(frame.ymin + pad - box.ymin, 0) + min(frame.ymax - pad - box.ymax, 0)
+        if not dx and not dy:
+            continue
+        px, py = ax.transData.transform(label.get_position())
+        moved = ax.transData.inverted().transform((px + dx, py + dy))
+        label.set_position(moved)
+        arrow = by_label.get(id(label))
+        if arrow is not None:
+            arrow.set_positions(tuple(moved), target)
 
 
 def main():
