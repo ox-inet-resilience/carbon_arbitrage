@@ -8,11 +8,10 @@ js/climate_financing_yearly.js, one line per group, with the same column
 split as the bar charts.
 
 A third row ports make_climate_financing_SCATTER_plot() of
-../great_carbon_arbitrage/analysis_main.py: one point per country, climate
-financing as a percentage of its GDP against its GDP, split into
-the same two columns. Its y axis is the same present value as row one, just
-divided by GDP instead of summed over a group, so the whole figure stays on
-one scenario and one set of numbers.
+../great_carbon_arbitrage/analysis_main.py: one point per country, its climate
+financing against its GDP, split into the same two columns. Its y axis is the
+same present value as row one, just left per country instead of summed over a
+group, so the whole figure stays on one scenario and one set of numbers.
 
 A fourth row, in the left column only, ports the left subplot of
 make_yearly_climate_financing_plot_SENSITIVITY_ANALYSIS() of the same file:
@@ -126,7 +125,7 @@ SENSITIVITY_VARIANTS = [
     ("30Y, L", sensitivity_key(), "-"),
     ("30Y, no L", sensitivity_key(learning_curve=NO_LEARNING), "-"),
     ("50Y, L", sensitivity_key(lifetime="50"), "dotted"),
-    ("LCOE proxy", LCOE_PROXY_KEY, "dashed"),
+    # ("LCOE proxy", LCOE_PROXY_KEY, "dashed"),
 ]
 
 # Row four, right column: the same shape, but sweeping the one dimension the
@@ -368,19 +367,17 @@ def calculate_sensitivity_yearly_plot_data(data, variants=SENSITIVITY_VARIANTS):
 
 
 def calculate_scatter_data(yearly_costs_dict, discount_rate_text):
-    """Mirrors plot_scatter() in analysis_main.py with divide_by_marketcap.
+    """Mirrors plot_scatter() in analysis_main.py, without divide_by_marketcap.
 
-    Returns {iso2: (GDP in trillion dollars, climate financing as a percentage
-    of that country's GDP over the arbitrage period, climate financing in
-    trillion dollars)}, over the whole horizon covered by the bars above. Both
-    the x axis and the denominator of the y axis are the same 2020 GDP series,
-    the one the website already ships. The third element is not plotted; it is the country's total climate
-    finance need, which picks the countries to annotate.
+    Returns {iso2: (GDP in trillion dollars, climate financing in trillion
+    dollars, the same climate financing)}, over the whole horizon covered by
+    the bars above. The x axis is the 2020 GDP series the website ships; the y
+    axis is the country's own present value, undivided. The third element
+    repeats it because it is what picks the countries to annotate.
     """
     discount_rate = DISCOUNT_RATE_MAP[discount_rate_text]
     year_start = YEAR_START_ENDS[0][0]
     year_end = YEAR_START_ENDS[-1][1]
-    arbitrage_period = 1 + (year_end - year_start)
 
     gdp_marketcap = load_gdp_marketcap()
 
@@ -390,17 +387,15 @@ def calculate_scatter_data(yearly_costs_dict, discount_rate_text):
             continue
         if country not in gdp_marketcap:
             continue
-        # x1e12 converts the trillion dollars of the JSON to dollars, so the
-        # ratio to GDP is dimensionless before the x100.
+        # Already in trillion dollars, the unit of every other money axis of
+        # the figure.
         pv = calculate_discounted_sum(
             yearly[year_start - DATA_START_YEAR : year_end + 1 - DATA_START_YEAR],
             discount_rate,
             year_start,
         )
-        percentage = pv * 1e12 / (gdp_marketcap[country] * arbitrage_period) * 100
-        # /1e12 puts the x axis in trillion dollars, the unit of every other
-        # money axis of the figure.
-        out[country] = (gdp_marketcap[country] / 1e12, percentage, pv)
+        # /1e12 puts the x axis in trillion dollars too.
+        out[country] = (gdp_marketcap[country] / 1e12, pv, pv)
     return out
 
 
@@ -628,7 +623,7 @@ def pick_annotated(scatter_data, group_map, groups, n):
     """The n countries to name in a panel, taken a rank at a time per group.
 
     Ranking is by total climate finance need, i.e. by the present value the y
-    axis divides by GDP. Going rank by rank rather than straight down a pooled
+    axis itself shows. Going rank by rank rather than straight down a pooled
     ranking is what keeps the small groups on the panel at all: pooled, the
     largest region would take most of the fifteen.
     """
@@ -703,7 +698,7 @@ def draw_scatter_panel(
             )
 
     ax.set_xlabel("GDP (trn USD)")
-    ax.set_ylabel("Present value of cost\n(% of country GDP)")
+    ax.set_ylabel("Cost (trn USD)")
 
     ax.text(
         -0.01, 1.10, panel_letter, transform=ax.transAxes,
