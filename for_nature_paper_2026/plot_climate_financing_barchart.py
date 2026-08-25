@@ -727,7 +727,7 @@ def place_country_label(ax, iso2, x, y):
 
 def draw_scatter_panel(
     ax, scatter_data, group_map, groups, colors, panel_letter, n_annotate,
-    only_annotated=False, hand_placed=False,
+    only_annotated=False, hand_placed=False, legend_loc="upper right",
 ):
     """Draw one scatter panel; return (label Text objects, marker coordinates).
 
@@ -784,7 +784,7 @@ def draw_scatter_panel(
         fontsize=15, fontweight="bold", va="top", ha="right",
     )
 
-    ax.legend(loc="upper right", handlelength=1.0)
+    ax.legend(loc=legend_loc, handlelength=1.0)
 
     return labels, (marker_xs, marker_ys)
 
@@ -929,6 +929,9 @@ def main():
     labels_e, markers_e = draw_scatter_panel(
         ax_e, scatter_data, LEVEL_DEVELOPMENT_MAP, SCATTER_BY_DEVELOPMENT,
         SCATTER_BLUE_MARKERS, "e", SCATTER_ANNOTATE_N_BY_DEVELOPMENT,
+        # The cloud thins out towards the top left, where the upper-right
+        # legend of panel f would sit on the highest-GDP countries instead.
+        legend_loc="upper left",
     )
     labels_f, markers_f = draw_scatter_panel(
         ax_f, scatter_data, BY_REGION_MAP, BY_REGION, WARM_LINES, "f",
