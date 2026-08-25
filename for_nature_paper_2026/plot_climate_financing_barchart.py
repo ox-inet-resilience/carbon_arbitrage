@@ -9,7 +9,7 @@ split as the bar charts.
 
 A third row ports make_climate_financing_SCATTER_plot() of
 ../great_carbon_arbitrage/analysis_main.py: one point per country, climate
-financing as a percentage of its GDP against its GDP per capita, split into
+financing as a percentage of its GDP against its GDP, split into
 the same two columns. Its y axis is the same present value as row one, just
 divided by GDP instead of summed over a group, so the whole figure stays on
 one scenario and one set of numbers.
@@ -45,7 +45,6 @@ Usage:
 """
 
 import json
-import math
 import subprocess
 from pathlib import Path
 
@@ -64,10 +63,8 @@ GDP_MARKETCAP_PATH = REPO / "js" / "all_countries_gdp_marketcap_2020_data.js"
 # ../great_carbon_arbitrage/analysis_country_specific.py, which is what names
 # the annotated countries of the scatter row.
 ISO_3166_PATH = REPO / "js" / "iso-3166-data.js"
-# The two inputs the website does not carry. The first is copied from
-# ../great_carbon_arbitrage/data/ (the x axis of the scatter row), the second is
-# written by dump_lcoe_proxy_climate_financing.py (one line of the last row).
-GDP_PER_CAPITA_PATH = REPO / "data" / "all_countries_gdp_per_capita_2020.json"
+# The one input the website does not carry, written by
+# dump_lcoe_proxy_climate_financing.py (one line of the last row).
 LCOE_PROXY_PATH = REPO / "data" / "climate_financing_yearly_lcoe_proxy.json"
 
 # ---------------------------------------------------------------- constants
@@ -216,12 +213,6 @@ def load_country_names(path=ISO_3166_PATH):
     """{iso2: ISO 3166 country name}."""
     script = ISO_3166_EXPORT_SCRIPT % json.dumps(path.resolve().as_uri())
     return run_node(script, path)
-
-
-def load_gdp_per_capita(path=GDP_PER_CAPITA_PATH):
-    with open(path) as f:
-        # json.loads accepts the bare NaN token that the World Bank export uses.
-        return {k: v for k, v in json.load(f).items() if not math.isnan(v)}
 
 
 def load_lcoe_proxy(path=LCOE_PROXY_PATH):
@@ -379,10 +370,11 @@ def calculate_sensitivity_yearly_plot_data(data, variants=SENSITIVITY_VARIANTS):
 def calculate_scatter_data(yearly_costs_dict, discount_rate_text):
     """Mirrors plot_scatter() in analysis_main.py with divide_by_marketcap.
 
-    Returns {iso2: (gdp per capita in dollars, climate financing as a
-    percentage of that country's GDP over the arbitrage period, climate
-    financing in trillion dollars)}, over the whole horizon covered by the bars
-    above. The third element is not plotted; it is the country's total climate
+    Returns {iso2: (GDP in trillion dollars, climate financing as a percentage
+    of that country's GDP over the arbitrage period, climate financing in
+    trillion dollars)}, over the whole horizon covered by the bars above. Both
+    the x axis and the denominator of the y axis are the same 2020 GDP series,
+    the one the website already ships. The third element is not plotted; it is the country's total climate
     finance need, which picks the countries to annotate.
     """
     discount_rate = DISCOUNT_RATE_MAP[discount_rate_text]
@@ -391,13 +383,12 @@ def calculate_scatter_data(yearly_costs_dict, discount_rate_text):
     arbitrage_period = 1 + (year_end - year_start)
 
     gdp_marketcap = load_gdp_marketcap()
-    gdp_per_capita = load_gdp_per_capita()
 
     out = {}
     for country, yearly in yearly_costs_dict.items():
         if country in SCATTER_SKIP_COUNTRIES:
             continue
-        if country not in gdp_marketcap or country not in gdp_per_capita:
+        if country not in gdp_marketcap:
             continue
         # x1e12 converts the trillion dollars of the JSON to dollars, so the
         # ratio to GDP is dimensionless before the x100.
@@ -407,7 +398,9 @@ def calculate_scatter_data(yearly_costs_dict, discount_rate_text):
             year_start,
         )
         percentage = pv * 1e12 / (gdp_marketcap[country] * arbitrage_period) * 100
-        out[country] = (gdp_per_capita[country], percentage, pv)
+        # /1e12 puts the x axis in trillion dollars, the unit of every other
+        # money axis of the figure.
+        out[country] = (gdp_marketcap[country] / 1e12, percentage, pv)
     return out
 
 
@@ -540,7 +533,7 @@ def draw_panel(ax, plot_data, groups, colors, title, panel_letter, xmax):
     ax.set_yticklabels([TICK_LABELS.get(g, g) for g in groups])
     ax.set_xlim(0, xmax)
     ax.set_ylim(-0.7, len(groups) - 0.3)
-    ax.set_xlabel("Present value of climate financing (trillion dollars)")
+    ax.set_xlabel("Present value of cost (trillion dollars)")
     ax.set_title(title, pad=10)
     # The group names are their own labels, so the y ticks themselves are noise.
     ax.tick_params(axis="y", length=0)
@@ -570,7 +563,7 @@ def draw_timeseries_panel(
     panel_letter,
     ymax,
     linestyles=None,
-    ylabel="Annual climate financing (billion dollars)",
+    ylabel="Annual cost (billion dollars)",
     legend_kwargs=None,
 ):
     for i, (group, color) in enumerate(zip(groups, colors)):
@@ -603,15 +596,15 @@ def draw_timeseries_panel(
 def report_scatter_coverage(yearly_costs_dict, scatter_data):
     """The sanity checks that make_climate_financing_SCATTER_plot() prints.
 
-    A country is absent from a panel when it has no GDP, no GDP per capita, or
-    no group in that panel's classification.
+    A country is absent from a panel when it has no GDP, or no group in that
+    panel's classification.
     """
     dropped = sorted(set(yearly_costs_dict) - set(scatter_data))
     print(
         f"scatter: {len(scatter_data)} of {len(yearly_costs_dict)} countries plotted"
     )
     if dropped:
-        print("scatter: no GDP or no GDP per capita:", dropped)
+        print("scatter: no GDP:", dropped)
     for name, group_map in (
         ("by level of development", LEVEL_DEVELOPMENT_MAP),
         ("by region", BY_REGION_MAP),
@@ -709,8 +702,8 @@ def draw_scatter_panel(
                 )
             )
 
-    ax.set_xlabel("GDP per capita (dollars)")
-    ax.set_ylabel("Present value of climate financing\n(% of country GDP)")
+    ax.set_xlabel("GDP (trn USD)")
+    ax.set_ylabel("Present value of cost\n(% of country GDP)")
 
     ax.text(
         -0.01, 1.10, panel_letter, transform=ax.transAxes,
@@ -816,7 +809,7 @@ def main():
         # directly against panels c and d.
         ymax,
         linestyles=[linestyle for _, _, linestyle in SENSITIVITY_VARIANTS],
-        ylabel="Global annual climate financing\n(billion dollars)",
+        ylabel="Global annual cost\n(billion dollars)",
         # Every corner of this panel is occupied: the 2020s peak takes the top
         # left, the no-learning line the top right from mid-century on, and the
         # other two the floor. The one clear patch is the block the lines vacate
@@ -839,7 +832,7 @@ def main():
         # tallest of these three lines is the world series that sets it.
         ymax,
         linestyles=[linestyle for _, _, linestyle in STORAGE_VARIANTS],
-        ylabel="Global annual climate financing\n(billion dollars)",
+        ylabel="Global annual cost\n(billion dollars)",
     )
     # The two scatters show the same points, so keep them on one scale.
     for ax in (ax_e, ax_f):
