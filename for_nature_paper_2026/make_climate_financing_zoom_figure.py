@@ -38,7 +38,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.collections import PatchCollection
-from matplotlib.colors import BoundaryNorm
+from matplotlib.colors import BoundaryNorm, ListedColormap, hsv_to_rgb, rgb_to_hsv
 from matplotlib.patches import Polygon as MplPolygon
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -55,7 +55,6 @@ from make_climate_financing_map_figure import (  # noqa: E402
     N_THRESHOLDS,
     calculate_cost_dict,
     decode_topology,
-    discrete_cmap,
     load_js_object,
     make_key,
     project,
@@ -80,6 +79,16 @@ ENERGY_STORAGE = "Short-term + long-term storage"
 
 OVERVIEW_CMAP = "Oranges"  # the colour family COLUMNS gives the 2050 column
 
+# Pastel theme. The palette is not a list of shades: every swatch is derived
+# from the same ColorBrewer families the grid figure names, by sampling each
+# ramp and then pulling the sample toward a pastel in HSV -- hue untouched,
+# saturation rescaled to a common ceiling, darkness compressed toward white.
+# Three constants therefore set the whole figure, and a family can be swapped
+# for another without re-picking a single colour by hand.
+PASTEL_RANGE = (0.10, 0.78)  # portion of each ramp to sample; 0 is its white end
+PASTEL_SATURATION = 0.52  # saturation of the strongest swatch of any family
+PASTEL_DARKNESS = 0.45  # how much of a colour's distance from white survives
+
 # One entry per region of byRegionMap. The boxes are set by hand rather than
 # taken from the bounding box of the member countries: several regions carry a
 # far-flung dependency (French Southern Territories in Africa, South Georgia in
@@ -92,7 +101,7 @@ REGION_PANELS = [
     ("North America", (-170, -52, 23, 72), "Purples"),
     ("Asia", (24, 148, -11, 56), "Blues"),
     ("Europe", (-26, 62, 34, 71), "Greens"),
-    ("Latin America & the Carribean", (-118, -33, -56, 33), "PuRd"),
+    ("Latin America & the Carribean", (-118, -33, -56, 33), "Greens"),
     ("Africa", (-19, 52, -36, 38), "YlOrBr"),
     ("Australia & New Zealand", (110, 180, -48, -8), "Reds"),
 ]
@@ -102,6 +111,34 @@ N_INSET_COLS = 3
 CONTEXT_COLOR = "#e4e4e4"  # land inside a box but outside the region
 BOX_COLOR = "#111111"
 TEXT = "#1a1a1a"
+
+
+# ----------------------------------------------------------------- colours
+
+
+def pastel_cmap(name, n_bins):
+    """Discrete swatches of a matplotlib ramp, softened to a pastel.
+
+    The grid figure's discrete_cmap samples the whole ramp, so its upper bins
+    run to a saturated near-black that reads as heavy beside the grey context
+    land these insets are full of. Here the same sample is pushed toward a
+    pastel in HSV: the hue of each family is left alone, the saturations are
+    rescaled together so the strongest swatch of every family lands on the same
+    ceiling, and the remaining darkness is compressed toward white. Rescaling
+    rather than clipping is what keeps a ramp a ramp -- the relative spacing
+    inside a family survives, so the bins stay as far apart as they were.
+    """
+    base = plt.get_cmap(name)
+    if n_bins < 2:
+        positions = np.array([sum(PASTEL_RANGE) / 2])
+    else:
+        positions = np.linspace(*PASTEL_RANGE, n_bins)
+    hsv = rgb_to_hsv(np.array([base(p)[:3] for p in positions]))
+    peak = hsv[:, 1].max()
+    if peak > 0:
+        hsv[:, 1] *= PASTEL_SATURATION / peak
+    hsv[:, 2] = 1 - (1 - hsv[:, 2]) * PASTEL_DARKNESS
+    return ListedColormap(hsv_to_rgb(hsv))
 
 
 # ----------------------------------------------------------------- geometry
@@ -174,7 +211,7 @@ def linear_scale(values, cmap_name):
     # BoundaryNorm needs one more edge than colours; the two outer edges stand
     # in for the open-ended bins of the website's threshold scale.
     edges = np.concatenate([[thresholds[0] - step], thresholds, [thresholds[-1] + step]])
-    cmap = discrete_cmap(cmap_name, N_BINS)
+    cmap = pastel_cmap(cmap_name, N_BINS)
     return cmap, BoundaryNorm(edges, cmap.N, clip=True), thresholds
 
 
@@ -205,7 +242,7 @@ def quantile_scale(values, cmap_name):
         edges = np.concatenate(
             [[labels[0] - span * 1e-6], labels[1:-1], [labels[-1] + span * 1e-6]]
         )
-    cmap = discrete_cmap(cmap_name, len(edges) - 1)
+    cmap = pastel_cmap(cmap_name, len(edges) - 1)
     return cmap, BoundaryNorm(edges, cmap.N, clip=True), labels
 
 
@@ -444,12 +481,6 @@ def main():
     overview_unit = TRILLIONS if ABSOLUTE_UNIT else PERCENT
     low = format_value(overview_scale[2][0], overview_unit[0])
     high = format_value(overview_scale[2][-1], overview_unit[0])
-    ax_overview.set_title(
-        f"Requisite climate financing to {YEAR_END}, discounted at "
-        f"{DISCOUNT_RATE}\nOne global scale, {low} to {high} {overview_unit[1]}; "
-        "each zoom below is rescaled to its own region",
-        fontsize=11, color=TEXT, pad=2,
-    )
 
     letters = panel_letters()
     axes = []
