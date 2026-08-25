@@ -36,8 +36,11 @@ counterpart here.
 The country groupings and the GDP series are read by evaluating the js/
 modules with node, so they cannot drift from the website.
 
-Requires node on PATH, and adjustText, which lays out the country labels of the
-scatter row.
+The country labels of panel f are placed by hand, one at a time; panel e names
+no country as it stands, but if it is ever asked to, adjustText lays its labels
+out instead.
+
+Requires node on PATH, and adjustText.
 
 Usage:
     python for_nature_paper_2026/plot_climate_financing_barchart.py
@@ -470,6 +473,46 @@ SCATTER_SKIP_COUNTRIES = {"TW", "XK"}
 SCATTER_ANNOTATE_N_BY_DEVELOPMENT = 0
 SCATTER_ANNOTATE_N_BY_REGION = 15
 
+# Panel f is placed by hand. Fifteen labels is few enough to position one at a
+# time, and a solver only ever finds a compromise for them: seven of the fifteen
+# countries sit in one corner of the panel a few pixels wide, so every route out
+# of it passes close to somebody else's marker, and which of those near misses
+# to accept is a judgement call.
+#
+# A country with room around it takes a plain offset from its marker, in points,
+# and needs no leader line to be read. The rest are anchored at a spot of their
+# own, in the data coordinates of the panel, and keep a line back to the marker.
+# Those are stacked down the empty right-hand side, in the order their lines
+# leave the corner rather than by latitude of the marker, which is what keeps
+# the fan from crossing itself. Germany and Brazil sit between the corner and
+# that stack, and are labelled in place so the fan can pass above and below them.
+#
+# The anchors are tied to the axes limits, which panel e sets for both scatters;
+# they are only right for as long as the countries on this scenario are.
+SCATTER_LABEL_OFFSETS = {
+    "CN": (9, 0),
+    # Above, not beside: to the left the label runs off the panel, and to the
+    # right it meets India's, which is only a marker's width below it.
+    "AU": (0, 9),
+    "IN": (9, 0),
+    "US": (0, -10),
+    "RU": (9, 0),
+    "ID": (9, 0),
+    "ZA": (9, 0),
+    "DE": (9, 0),
+    # Below, since New Zealand's leader line runs through the space to the
+    # right, and no further below than this: the panel floor is right there.
+    "BR": (0, -6),
+}
+SCATTER_LABEL_ANCHORS = {
+    "PL": (8.6, 3.45),
+    "CO": (8.6, 3.00),
+    "CA": (8.6, 2.55),
+    "MZ": (8.6, 2.10),
+    "BW": (8.6, 0.80),
+    "NZ": (8.6, 0.35),
+}
+
 # How far above its marker a country label starts, in points, and how far its
 # box has to stay inside the panel, in the same unit. Both are seeds for
 # nudge_scatter_labels(), which does the real layout.
@@ -657,18 +700,44 @@ def pick_annotated(scatter_data, group_map, groups, n):
     return out
 
 
+def place_country_label(ax, iso2, x, y):
+    """Annotate one country where the two tables above put it.
+
+    An offset is drawn bare, an anchor with a leader line back to the marker.
+    """
+    common = dict(fontsize=9, color=TEXT, zorder=4)
+    if iso2 in SCATTER_LABEL_OFFSETS:
+        dx, dy = SCATTER_LABEL_OFFSETS[iso2]
+        ax.annotate(
+            country_label(iso2), (x, y),
+            xytext=(dx, dy), textcoords="offset points",
+            ha="center" if not dx else "left" if dx > 0 else "right",
+            va="center" if not dy else "bottom" if dy > 0 else "top",
+            **common,
+        )
+        return
+    ax.annotate(
+        country_label(iso2), (x, y),
+        xytext=SCATTER_LABEL_ANCHORS[iso2], textcoords="data",
+        ha="left", va="center",
+        arrowprops=dict(arrowstyle="-", color=MUTED, linewidth=0.6, shrinkB=3),
+        **common,
+    )
+
+
 def draw_scatter_panel(
     ax, scatter_data, group_map, groups, colors, panel_letter, n_annotate,
-    only_annotated=False,
+    only_annotated=False, hand_placed=False,
 ):
     """Draw one scatter panel; return (label Text objects, marker coordinates).
 
     With only_annotated, the panel keeps just the named countries' markers, so
     it reads as a labelled selection rather than a cloud with a few names on it.
 
-    The return value is what nudge_scatter_labels() needs to lay the labels out,
-    which has to happen after the axes limits are final and so cannot happen
-    here.
+    With hand_placed, the labels go where SCATTER_LABEL_OFFSETS and
+    SCATTER_LABEL_ANCHORS say and none is returned for laying out; otherwise
+    they are returned on their markers, for nudge_scatter_labels() to sort out
+    once the axes limits are final.
     """
     labels = []
     marker_xs, marker_ys = [], []
@@ -695,6 +764,9 @@ def draw_scatter_panel(
 
         for country, x, y, _ in points:
             if country not in annotated:
+                continue
+            if hand_placed:
+                place_country_label(ax, country, x, y)
                 continue
             # Right on the marker, for nudge_scatter_labels() to push off it.
             labels.append(
@@ -860,7 +932,7 @@ def main():
     )
     labels_f, markers_f = draw_scatter_panel(
         ax_f, scatter_data, BY_REGION_MAP, BY_REGION, WARM_LINES, "f",
-        SCATTER_ANNOTATE_N_BY_REGION, only_annotated=True,
+        SCATTER_ANNOTATE_N_BY_REGION, only_annotated=True, hand_placed=True,
     )
     draw_timeseries_panel(
         ax_g,
