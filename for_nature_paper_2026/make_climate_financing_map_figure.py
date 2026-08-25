@@ -36,7 +36,6 @@ NGFS_PEG_YEAR = 2023
 DATA_START_YEAR = 2022  # index 0 of each country's yearly array
 
 DISCOUNT_RATE_MAP = {
-    "0%": 0.0,
     "2.8% (WACC)": 0.02795381840850683,
     "5%": 0.05,
     "8%": 0.08,
@@ -441,8 +440,8 @@ def draw_figure(panels, column_scales, shapes, iso_number_to_alpha2, output):
                     transform=ax.transAxes, ha="right", va="center", fontsize=9,
                 )
 
-    caption = "Requisite climate financing"
-    caption += " (trillion USD)" if ABSOLUTE_UNIT else " (% of GDP)"
+    caption = "Cost"
+    caption += " (trn USD)" if ABSOLUTE_UNIT else " (% of GDP)"
     for col in range(n_cols):
         ax = fig.add_subplot(grid[n_rows, col])
         cmap, _, thresholds = column_scales[col]
