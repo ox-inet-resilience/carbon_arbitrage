@@ -92,7 +92,7 @@ REGION_PANELS = [
     ("North America", (-170, -52, 23, 72), "Purples"),
     ("Asia", (24, 148, -11, 56), "Blues"),
     ("Europe", (-26, 62, 34, 71), "Greens"),
-    ("Latin America & the Carribean", (-118, -33, -56, 33), "PuRd"),
+    ("Latin America & the Carribean", (-118, -33, -56, 33), "Greens"),
     ("Africa", (-19, 52, -36, 38), "YlOrBr"),
     ("Australia & New Zealand", (110, 180, -48, -8), "Reds"),
 ]
