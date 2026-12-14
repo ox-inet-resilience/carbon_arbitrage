@@ -1,7 +1,8 @@
 """Regional zoom-in version of panel b of make_climate_financing_map_figure.py.
 
 Panel b of that grid is the requisite climate financing discounted at
-2.8% (WACC) and summed to 2050. On one world map the number is dominated by a
+2.8% (WACC) and summed to 2050, the costs of the coal workers (worker_costs.py)
+included. On one world map the number is dominated by a
 handful of countries -- China above all -- so a colour scale stretched from the
 global minimum to the global maximum puts almost every other country in the
 first bin, and the differences *inside* a region are invisible.
@@ -62,6 +63,7 @@ from make_climate_financing_map_figure import (  # noqa: E402
     unwrap_ring,
 )
 from plot_climate_financing_barchart import BY_REGION_MAP  # noqa: E402
+from worker_costs import load_sensitivity_yearly_costs  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -382,8 +384,8 @@ def panel_letters():
 
 
 def main():
-    with open(DATA_JSON) as f:
-        data = json.load(f)
+    # Not added again by calculate_cost_dict(): the worker costs come in here.
+    data = load_sensitivity_yearly_costs(DATA_JSON)
     with open(TOPO_JSON) as f:
         topo = json.load(f)
 

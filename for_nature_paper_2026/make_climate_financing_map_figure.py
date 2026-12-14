@@ -5,10 +5,13 @@ colour bins, one horizontal swatch legend per column).
 
 Values are the same `costDict` that js/climate_financing_map.js computes:
 a discounted sum of the yearly costs over [NGFS_PEG_YEAR + 1, YEAR_END],
-either in billion dollars or as a percentage of 2020 GDP.
+either in billion dollars or as a percentage of 2020 GDP. Unlike on the
+website, the yearly costs include the compensation and the retraining of the
+coal workers, which worker_costs.py adds to the shipped data.
 
 Inputs (all already in the repo):
   public/website_sensitivity_climate_financing_coal_export_over_battery.json
+  data/worker_opportunity_costs_yearly.json (through worker_costs.py)
   public/countries-110m.json
   js/all_countries_gdp_marketcap_2020_data.js
   js/iso-3166-data.js
@@ -24,6 +27,8 @@ import numpy as np
 from matplotlib.colors import BoundaryNorm, ListedColormap
 from matplotlib.patches import Polygon as MplPolygon
 from matplotlib.collections import PatchCollection
+
+from worker_costs import load_sensitivity_yearly_costs
 
 # ---------------------------------------------------------------- parameters
 
@@ -67,7 +72,7 @@ FIGURES = [
 # Columns of the grid: one time horizon each, with its own colour family and
 # legend (mirrors the per-column legends in reference.png).
 COLUMNS = [
-    (2030, "Blues"),
+    (2035, "Blues"),
     (2050, "Oranges"),
     (2070, "Greens"),
     (2100, "PuRd"),
@@ -458,8 +463,7 @@ def draw_figure(panels, column_scales, shapes, iso_number_to_alpha2, output):
 
 
 def main():
-    with open(DATA_JSON) as f:
-        data = json.load(f)
+    data = load_sensitivity_yearly_costs(DATA_JSON)
     with open(TOPO_JSON) as f:
         topo = json.load(f)
 

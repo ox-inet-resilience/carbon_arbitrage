@@ -33,6 +33,11 @@ carries the three storage settings its dropdown offers, so the panel is
 restricted to those, and the opportunity-cost variants of the original have no
 counterpart here.
 
+Every panel includes the compensation and the retraining of the coal workers in
+the opportunity cost, which neither the sensitivity JSON nor the LCOE proxy
+carries: worker_costs.py adds them as the data is loaded, the same amounts to
+every variant. So the costs are somewhat above those the website shows.
+
 The country groupings and the GDP series are read by evaluating the js/
 modules with node, so they cannot drift from the website.
 
@@ -52,6 +57,8 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 from matplotlib.transforms import Bbox
+
+from worker_costs import load_sensitivity_yearly_costs, load_yearly_costs
 
 # This script lives one directory down, so every path below stays anchored to
 # the repository root and the script runs from any working directory.
@@ -83,7 +90,8 @@ DISCOUNT_RATE_MAP = {
     "8%": 0.08,
 }
 
-YEAR_START_ENDS = [(NGFS_PEG_YEAR + 1, 2030), (2031, 2050), (2051, 2070), (2071, 2100)]
+# Unlike js/climate_financing.js, whose first period ends in 2030.
+YEAR_START_ENDS = [(NGFS_PEG_YEAR + 1, 2035), (2036, 2050), (2051, 2070), (2071, 2100)]
 
 # Mirrors wholeYears in js/climate_financing_yearly.js
 WHOLE_YEARS = list(range(DATA_START_YEAR, 2100 + 1))
@@ -219,14 +227,16 @@ def load_country_names(path=ISO_3166_PATH):
 
 
 def load_lcoe_proxy(path=LCOE_PROXY_PATH):
-    """{iso2: [trillion dollars per year]}, the shape of one sensitivity key."""
+    """{iso2: [trillion dollars per year]}, the shape of one sensitivity key.
+
+    With the worker costs, like the sensitivity data it is drawn against.
+    """
     if not path.is_file():
         raise FileNotFoundError(
             f"{path} is missing; regenerate it with "
             "for_nature_paper_2026/dump_lcoe_proxy_climate_financing.py"
         )
-    with open(path) as f:
-        return json.load(f)
+    return load_yearly_costs(path)
 
 
 LEVEL_DEVELOPMENT_MAP, BY_REGION_MAP = load_groupings()
@@ -894,8 +904,7 @@ def keep_labels_inside(ax, labels, targets, arrows, margin=LABEL_MARGIN):
 
 
 def main():
-    with open(DATA_PATH) as f:
-        data = json.load(f)
+    data = load_sensitivity_yearly_costs(DATA_PATH)
     # Swap in COAL_EXPORT_DATA_PATH for the "coal export enabled" variant.
     if DEFAULT_KEY not in data:
         raise KeyError(f"{DEFAULT_KEY!r} not in {DATA_PATH}; have: {sorted(data)[:5]}")
